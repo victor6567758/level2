@@ -133,6 +133,24 @@ public final class TreeMapHashMapOrderBook implements L2OrderBook {
         return rec != null && reduceQtyInternal(rec, qty);
     }
 
+    private boolean increaseQtyInternal(Order rec, long qty) {
+        rec.qty += qty;
+        (rec.isBid ? bids : asks).merge(rec.price, qty, Long::sum);
+        return true;
+    }
+
+    @Override
+    public boolean increaseQuantity(long orderId, long qty) {
+        Order rec = orders.get(orderId);
+        return rec != null && increaseQtyInternal(rec, qty);
+    }
+
+    @Override
+    public boolean increaseQuantityByHandle(long handle, long qty) {
+        Order rec = handleSlots[(int) handle];
+        return rec != null && increaseQtyInternal(rec, qty);
+    }
+
     /**
      * Move a still-live order to a new price/qty in place, without touching the orderId index.
      */

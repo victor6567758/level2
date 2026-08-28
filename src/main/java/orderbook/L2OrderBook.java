@@ -1,9 +1,7 @@
 package orderbook;
 
 /**
- * Common contract implemented by every order-book variant (V1..V8) so that
- * they can be exercised interchangeably by the correctness harness and the
- * JMH benchmarks.
+ * Common contract implemented by every order-book variant (V1..V7)
  *
  * Semantics:
  * - Prices are non-negative long "ticks" (e.g. price-in-cents). No currency
@@ -81,6 +79,16 @@ public interface L2OrderBook {
     boolean reduceQty(long orderId, long qty);
 
     /**
+     * Increase a live order's resting quantity by qty (e.g. an order top-up). This is the
+     * mirror image of reduceQty: unlike reduceQty, this can never cause the order to be
+     * removed - it simply grows in place at its current price level, and the order does NOT
+     * lose its FIFO time priority (unlike modifyOrder, which is a cancel/replace).
+     *
+     * @return true if the order was found and increased, false if it wasn't live.
+     */
+    boolean increaseQuantity(long orderId, long qty);
+
+    /**
      * Cancel/replace: change a live order's price and/or quantity. This is implemented as a
      * cancel followed by a re-add under the same id, so - matching every real venue's behaviour -
      * the order loses its place in FIFO time priority at its (possibly new) price level.
@@ -121,6 +129,11 @@ public interface L2OrderBook {
      * orderId index consistent.
      */
     boolean reduceQtyByHandle(long handle, long qty);
+
+    /**
+     * Handle-addressed equivalent of increaseQuantity.
+     */
+    boolean increaseQuantityByHandle(long handle, long qty);
 
     /**
      * Handle-addressed equivalent of modifyOrder. Unlike the cancel/re-add most

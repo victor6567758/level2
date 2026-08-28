@@ -176,6 +176,24 @@ public final class TreeMapIntrusiveOrderBook implements L2OrderBook {
         return o != null && reduceQtyInternal(o, qty);
     }
 
+    private boolean increaseQtyInternal(Order o, long qty) {
+        o.qty += qty;
+        o.level.totalQty += qty;
+        return true;
+    }
+
+    @Override
+    public boolean increaseQuantity(long orderId, long qty) {
+        Order o = orderIndex.get(orderId);
+        return o != null && increaseQtyInternal(o, qty);
+    }
+
+    @Override
+    public boolean increaseQuantityByHandle(long handle, long qty) {
+        Order o = handleSlots[(int) handle];
+        return o != null && increaseQtyInternal(o, qty);
+    }
+
     /**
      * Move a still-live order to a new price/qty level in place; orderIndex/handle untouched.
      */

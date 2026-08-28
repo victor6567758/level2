@@ -14,16 +14,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.TreeMap;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -158,6 +153,64 @@ class CorrectnessTest {
         }
 
         @Test
+        @DisplayName("Given a resting order, when qty is increased by orderId, then the extra qty is added on every impl")
+        void increaseQuantity_addsQtyWithoutRemovingOrder() {
+            // Given: one resting bid
+            long id = 1L;
+            addToAll(id, true, 10_000L, 500L);
+
+            // When: its qty is topped up
+            long inc = 250L;
+            boolean refResult = ref.increaseQuantity(id, inc);
+            for (NamedBook nb : books) {
+                boolean res = nb.book.increaseQuantity(id, inc);
+                assertEquals(refResult, res, () -> msg(0, nb, "increaseQuantity result"));
+            }
+
+            // Then: the order is still resting with the increased qty, agreeing everywhere
+            assertTrue(refResult);
+            assertAllBooksAgreeWithReference(1);
+        }
+
+        @Test
+        @DisplayName("Given a resting order, when qty is increased by handle, then the extra qty is added on every impl")
+        void increaseQuantityByHandle_addsQtyWithoutRemovingOrder() {
+            // Given: one resting ask
+            long id = 1L;
+            addToAll(id, false, 10_050L, 300L);
+
+            // When: its qty is topped up via its cached handle
+            long inc = 150L;
+            boolean refResult = ref.increaseQuantityByHandle(id, inc);
+            for (NamedBook nb : books) {
+                Long handle = nb.handles.get(id);
+                boolean res = handle != null && nb.book.increaseQuantityByHandle(handle, inc);
+                assertEquals(refResult, res, () -> msg(0, nb, "increaseQuantityByHandle result"));
+            }
+
+            // Then: the order is still resting with the increased qty, agreeing everywhere
+            assertTrue(refResult);
+            assertAllBooksAgreeWithReference(1);
+        }
+
+        @Test
+        @DisplayName("Given no such order, when qty is increased, then every impl reports false and nothing changes")
+        void increaseQuantity_unknownOrderId_returnsFalseEverywhere() {
+            // Given: an empty book (fixture) - no order with id 999 exists anywhere
+
+            // When: an increase is attempted against a never-added id
+            boolean refResult = ref.increaseQuantity(999L, 100L);
+            for (NamedBook nb : books) {
+                boolean res = nb.book.increaseQuantity(999L, 100L);
+                assertEquals(refResult, res, () -> msg(0, nb, "increaseQuantity result for unknown id"));
+            }
+
+            // Then: no order was created anywhere
+            assertFalse(refResult);
+            assertAllBooksAgreeWithReference(0);
+        }
+
+        @Test
         @DisplayName("Given a resting order, when modified by orderId, then it relocates to the new price/qty on every impl")
         void modifyOrder_relocatesToNewPriceAndQty() {
             // Given: one resting bid at the original price
@@ -230,7 +283,7 @@ class CorrectnessTest {
 
             // When: a 3-level depth snapshot is read from each impl
             int depth = 3;
-            long[][] expected = ref.topLevels(true, depth);
+            long[][] expected = topLevelsHelper(ref, true, depth);
             long[] expPrices = expected[0], expQtys = expected[1];
 
             // Then: every impl's snapshot matches price-for-price, qty-for-qty, best to worst
@@ -246,11 +299,9 @@ class CorrectnessTest {
                 }
             }
         }
-    }
 
-    // ==================================================================
-    // Property-based / fuzz test: long random walk, same GWT shape per step.
-    // ==================================================================
+
+    }
 
     @Nested
     @DisplayName("Randomized differential behaviour across a long operation sequence")
@@ -303,10 +354,14 @@ class CorrectnessTest {
                 whenOrderIsCancelledByOrderId(op, rnd, liveIds);
             } else if (r < 0.62) {
                 whenOrderIsCancelledByHandle(op, rnd, liveIds);
-            } else if (r < 0.78) {
+            } else if (r < 0.72) {
                 whenOrderQtyIsReducedByOrderId(op, rnd, liveIds);
-            } else if (r < 0.90) {
+            } else if (r < 0.80) {
                 whenOrderQtyIsReducedByHandle(op, rnd, liveIds);
+            } else if (r < 0.86) {
+                whenOrderQtyIsIncreasedByOrderId(op, rnd, liveIds);
+            } else if (r < 0.90) {
+                whenOrderQtyIsIncreasedByHandle(op, rnd, liveIds);
             } else if (r < 0.95) {
                 whenOrderIsModifiedByOrderId(op, rnd, liveIds);
             } else {
@@ -372,6 +427,27 @@ class CorrectnessTest {
             if (fullyRemoved) { liveIds.remove(pick); }
         }
 
+        private void whenOrderQtyIsIncreasedByOrderId(int op, Random rnd, List<Long> liveIds) {
+            long id = liveIds.get(rnd.nextInt(liveIds.size()));
+            long inc = 1 + rnd.nextInt(600);
+            boolean refResult = ref.increaseQuantity(id, inc);
+            for (NamedBook nb : books) {
+                boolean res = nb.book.increaseQuantity(id, inc);
+                assertEquals(refResult, res, () -> msg(op, nb, "increaseQuantity result"));
+            }
+        }
+
+        private void whenOrderQtyIsIncreasedByHandle(int op, Random rnd, List<Long> liveIds) {
+            long id = liveIds.get(rnd.nextInt(liveIds.size()));
+            long inc = 1 + rnd.nextInt(600);
+            boolean refResult = ref.increaseQuantityByHandle(id, inc);
+            for (NamedBook nb : books) {
+                Long handle = nb.handles.get(id);
+                boolean res = handle != null && nb.book.increaseQuantityByHandle(handle, inc);
+                assertEquals(refResult, res, () -> msg(op, nb, "increaseQuantityByHandle result"));
+            }
+        }
+
         private void whenOrderIsModifiedByOrderId(int op, Random rnd, List<Long> liveIds) {
             long id = liveIds.get(rnd.nextInt(liveIds.size()));
             long newPrice = randomPrice(rnd);
@@ -409,7 +485,7 @@ class CorrectnessTest {
         private void assertTopLevelsAgreeAtSeveralDepths(int op) {
             for (int depth : new int[]{1, 3, 10}) {
                 for (boolean side : new boolean[]{true, false}) {
-                    long[][] expected = ref.topLevels(side, depth);
+                    long[][] expected = topLevelsHelper(ref, side, depth);
                     long[] expPrices = expected[0], expQtys = expected[1];
                     long[] outPrices = new long[depth], outQtys = new long[depth];
                     for (NamedBook nb : books) {
@@ -492,153 +568,6 @@ class CorrectnessTest {
     }
 
 
-    private static final class ReferenceModel implements L2OrderBook {
-        final TreeMap<Long, Long> bids = new TreeMap<>(java.util.Comparator.reverseOrder());
-        final TreeMap<Long, Long> asks = new TreeMap<>();
-        final Map<Long, long[]> orders = new HashMap<>(); // id -> {price, qty, isBid(1/0)}
-
-        @Override
-        public void addOrder(long id, boolean isBid, long price, long qty) {
-            orders.put(id, new long[]{price, qty, isBid ? 1 : 0});
-            (isBid ? bids : asks).merge(price, qty, Long::sum);
-        }
-
-        @Override
-        public long addOrderReturningHandle(long orderId, boolean isBid, long price, long qty) {
-            addOrder(orderId, isBid, price, qty);
-            return orderId;
-        }
-
-        @Override
-        public long handleForOrderId(long orderId) {
-            return orders.containsKey(orderId) ? orderId : INVALID_HANDLE;
-        }
-
-        @Override
-        public boolean cancelOrder(long id) {
-            long[] rec = orders.remove(id);
-            if (rec == null) {
-                return false;
-            }
-            removeFromLevel(rec[2] == 1 ? bids : asks, rec[0], rec[1]);
-            return true;
-        }
-
-        @Override
-        public boolean cancelByHandle(long handle) {
-            return cancelOrder(handle); // handle == orderId in this model
-        }
-
-        @Override
-        public boolean reduceQty(long id, long qty) {
-            long[] rec = orders.get(id);
-            if (rec == null) {
-                return false;
-            }
-            long dec = Math.min(qty, rec[1]);
-            rec[1] -= dec;
-            removeFromLevel(rec[2] == 1 ? bids : asks, rec[0], dec);
-            if (rec[1] <= 0) {
-                orders.remove(id);
-            }
-            return true;
-        }
-
-        @Override
-        public boolean reduceQtyByHandle(long handle, long qty) {
-            return reduceQty(handle, qty);
-        }
-
-        @Override
-        public boolean modifyOrder(long id, long newPrice, long newQty) {
-            long[] rec = orders.get(id);
-            if (rec == null) {
-                return false;
-            }
-            boolean isBid = rec[2] == 1;
-            cancelOrder(id);
-            addOrder(id, isBid, newPrice, newQty);
-            return true;
-        }
-
-        @Override
-        public boolean modifyByHandle(long handle, long newPrice, long newQty) {
-            return modifyOrder(handle, newPrice, newQty);
-        }
-
-        @Override
-        public long bestBidPrice() {
-            return bids.isEmpty() ? NO_PRICE : bids.firstKey();
-        }
-
-        @Override
-        public long bestAskPrice() {
-            return asks.isEmpty() ? NO_PRICE : asks.firstKey();
-        }
-
-        @Override
-        public long bestBidQty() {
-            return bids.isEmpty() ? 0 : bids.firstEntry().getValue();
-        }
-
-        @Override
-        public long bestAskQty() {
-            return asks.isEmpty() ? 0 : asks.firstEntry().getValue();
-        }
-
-        @Override
-        public long qtyAtPrice(boolean isBid, long price) {
-            return (isBid ? bids : asks).getOrDefault(price, 0L);
-        }
-
-        @Override
-        public int topLevels(boolean isBid, int maxLevels, long[] outPrices, long[] outQtys) {
-            int i = 0;
-            for (Map.Entry<Long, Long> e : (isBid ? bids : asks).entrySet()) {
-                if (i >= maxLevels) {
-                    break;
-                }
-                outPrices[i] = e.getKey();
-                outQtys[i] = e.getValue();
-                i++;
-            }
-            return i;
-        }
-
-        /**
-         * Convenience snapshot form used by the assertions: returns exactly the
-         * levels written by {@link #topLevels(boolean, int, long[], long[])}.
-         */
-        long[][] topLevels(boolean isBid, int n) {
-            long[] prices = new long[n];
-            long[] qtys = new long[n];
-            int written = topLevels(isBid, n, prices, qtys);
-            return new long[][]{Arrays.copyOf(prices, written), Arrays.copyOf(qtys, written)};
-        }
-
-        @Override
-        public int orderCount() {
-            return orders.size();
-        }
-
-        @Override
-        public void clear() {
-            bids.clear();
-            asks.clear();
-            orders.clear();
-        }
-
-        /**
-         * Subtract dec from the level's aggregate qty, dropping the level when it empties.
-         */
-        private static void removeFromLevel(TreeMap<Long, Long> side, long price, long dec) {
-            side.compute(price, (p, q) -> {
-                long r = (q == null ? 0 : q) - dec;
-                return r <= 0 ? null : r;
-            });
-        }
-    }
-
     private static final class NamedBook {
         final String name;
         final L2OrderBook book;
@@ -648,5 +577,12 @@ class CorrectnessTest {
             this.name = name;
             this.book = book;
         }
+    }
+
+    private static long[][] topLevelsHelper(ReferenceModel ref, boolean isBid, int n) {
+        long[] prices = new long[n];
+        long[] qtys = new long[n];
+        int written = ref.topLevels(isBid, n, prices, qtys);
+        return new long[][]{Arrays.copyOf(prices, written), Arrays.copyOf(qtys, written)};
     }
 }

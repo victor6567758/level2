@@ -163,6 +163,20 @@ public class BitmapPrimitiveArrayOrderBook implements L2OrderBook {
         return reduceQtyInternal((int) handle, qty);
     }
 
+    @Override
+    public boolean increaseQuantity(long orderId, long qty) {
+        int handle = orderIndex.get(orderId);
+        return handle != MISSING && increaseQtyInternal(handle, qty);
+    }
+
+    @Override
+    public boolean increaseQuantityByHandle(long handle, long qty) {
+        if (!isLiveHandle(handle)) {
+            return false;
+        }
+        return increaseQtyInternal((int) handle, qty);
+    }
+
 
     @Override
     public boolean modifyOrder(long orderId, long newPrice, long newQty) {
@@ -234,6 +248,13 @@ public class BitmapPrimitiveArrayOrderBook implements L2OrderBook {
             slotLive[slot] = false;
             releaseSlot(slot);
         }
+        return true;
+    }
+
+    private boolean increaseQtyInternal(int slot, long qty) {
+        slotQty[slot] += qty;
+        int idx = slotPriceIdx[slot];
+        (slotIsBid[slot] ? bidQty : askQty)[idx] += qty;
         return true;
     }
 

@@ -186,6 +186,29 @@ public final class OffHeapOrderBook implements L2OrderBook, AutoCloseable {
         return true;
     }
 
+    private boolean increaseQtyInternal(int slot, long qty) {
+        setL(slotQty, slot, getL(slotQty, slot) + qty);
+        int idx = getI(slotPriceIdx, slot);
+        boolean isBid = getFlag(slotIsBid, slot);
+        MemorySegment qtyArr = isBid ? bidQty : askQty;
+        setL(qtyArr, idx, getL(qtyArr, idx) + qty);
+        return true;
+    }
+
+    @Override
+    public boolean increaseQuantity(long orderId, long qty) {
+        int slot = orderIndex.get(orderId);
+        return slot != MISSING && increaseQtyInternal(slot, qty);
+    }
+
+    @Override
+    public boolean increaseQuantityByHandle(long handle, long qty) {
+        if (!isLiveHandle(handle)) {
+            return false;
+        }
+        return increaseQtyInternal((int) handle, qty);
+    }
+
     private void relocate(int slot, long newPrice, long newQty) {
         detachSlot(slot);
         int newIdx = cfg.priceToIndex(newPrice);
